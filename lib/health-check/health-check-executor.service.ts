@@ -1,4 +1,5 @@
 import { setTimeout } from 'node:timers/promises';
+import { errorMessage } from '../utils/errorMessage.js';
 import {
   type BeforeApplicationShutdown,
   Inject,
@@ -41,10 +42,6 @@ export class HealthCheckExecutor implements BeforeApplicationShutdown {
 
   /**
    * Executes the given health indicators.
-   * Implementation for v6 compatibility.
-   *
-   * @throws {Error} Any error thrown by a health indicator
-   *
    * @returns the result of given health indicators
    * @param healthIndicators The health indicators which should get executed
    */
@@ -91,7 +88,7 @@ export class HealthCheckExecutor implements BeforeApplicationShutdown {
       ),
     );
 
-    result.forEach((res) => {
+    result.forEach((res, index) => {
       if (res.status === 'fulfilled') {
         Object.entries(res.value).forEach(([key, value]) => {
           if (
@@ -104,8 +101,12 @@ export class HealthCheckExecutor implements BeforeApplicationShutdown {
           }
         });
       } else {
-        const error = res.reason;
-        throw error;
+        errors.push({
+          [`unknown-${index}`]: {
+            status: HealthIndicatorStatus.DOWN,
+            message: errorMessage(res.reason),
+          },
+        });
       }
     });
 
