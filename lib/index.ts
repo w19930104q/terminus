@@ -11,5 +11,6 @@ export {
   HealthCheckService,
   HealthCheckResult,
   HealthCheckStatus,
+  HealthCheckType,
 } from './health-check/index.js';
 export type { Duration, ByteSize } from './utils/units.js';

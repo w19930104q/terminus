@@ -9,6 +9,8 @@ import {
 import {
   type HealthCheckResult,
   HealthCheckStatus,
+  type HealthCheckType,
+  HealthCheckType as HealthCheckTypeEnum,
 } from './health-check-result.interface.js';
 import {
   type InferHealthIndicatorResults,
@@ -22,6 +24,23 @@ import {
   TERMINUS_LOGGER,
   TERMINUS_MODULE_OPTIONS,
 } from '../terminus.constants.js';
+
+/**
+ * Options for executing a health check.
+ */
+export interface HealthCheckExecuteOptions {
+  /**
+   * The type of health check to perform.
+   *
+   * - `readiness`: During a graceful shutdown, returns `SHUTTING_DOWN` so
+   *   the load balancer stops routing new traffic.
+   * - `liveness`: During a graceful shutdown, continues to return the actual
+   *   health status so the orchestrator does not kill the process prematurely.
+   *
+   * @default 'readiness'
+   */
+  type?: HealthCheckType;
+}
 
 /**
  * This class is responsible for executing the health indicators and returning the result.
@@ -47,16 +66,20 @@ export class HealthCheckExecutor implements BeforeApplicationShutdown {
    *
    * @returns the result of given health indicators
    * @param healthIndicators The health indicators which should get executed
+   * @param options Options for the health check execution
    */
   async execute<const TFns extends HealthIndicatorFunction[]>(
     healthIndicators: TFns,
+    options: HealthCheckExecuteOptions = {},
   ) {
     const { results, errors } =
       await this.executeHealthIndicators(healthIndicators);
 
-    return this.getResult(results, errors) as HealthCheckResult<
-      InferHealthIndicatorResults<TFns>
-    >;
+    return this.getResult(
+      results,
+      errors,
+      options.type ?? HealthCheckTypeEnum.READINESS,
+    ) as HealthCheckResult<InferHealthIndicatorResults<TFns>>;
   }
 
   /**
@@ -122,8 +145,9 @@ export class HealthCheckExecutor implements BeforeApplicationShutdown {
   private getStatus(
     results: HealthIndicatorResult[],
     errors: HealthIndicatorResult[],
+    type: HealthCheckType,
   ): HealthCheckStatus {
-    if (this.isShuttingDown) {
+    if (this.isShuttingDown && type === HealthCheckTypeEnum.READINESS) {
       return HealthCheckStatus.SHUTTING_DOWN;
     }
 
@@ -147,9 +171,10 @@ export class HealthCheckExecutor implements BeforeApplicationShutdown {
   private getResult(
     results: HealthIndicatorResult[],
     errors: HealthIndicatorResult[],
+    type: HealthCheckType,
   ): HealthCheckResult {
     return {
-      status: this.getStatus(results, errors),
+      status: this.getStatus(results, errors, type),
       info: this.getSummary(results),
       error: this.getSummary(errors),
       details: this.getSummary(results.concat(errors)),

@@ -6,7 +6,10 @@ import {
   HealthIndicatorService,
   type InferHealthIndicatorResult,
 } from '../health-indicator/index.js';
-import { HealthCheckResult } from './health-check-result.interface.js';
+import {
+  HealthCheckResult,
+  HealthCheckType,
+} from './health-check-result.interface.js';
 import {
   TERMINUS_LOGGER,
   TERMINUS_MODULE_OPTIONS,
@@ -249,11 +252,15 @@ describe('HealthCheckExecutorService', () => {
   });
 
   describe('beforeApplicationShutdown', () => {
-    it('should report shutting_down before the graceful timeout elapses', async () => {
+    it('should report shutting_down for readiness before the graceful timeout elapses', async () => {
       await bootstrap({ gracefulShutdownTimeoutMs: 1000 });
       let statusDuringWait: string | undefined;
       vi.mocked(setTimeout).mockImplementationOnce(async () => {
-        statusDuringWait = (await healthCheckExecutor.execute([])).status;
+        statusDuringWait = (
+          await healthCheckExecutor.execute([], {
+            type: HealthCheckType.READINESS,
+          })
+        ).status;
       });
 
       await healthCheckExecutor.beforeApplicationShutdown('SIGTERM');
@@ -269,6 +276,48 @@ describe('HealthCheckExecutorService', () => {
       expect(loggerMock.log).toHaveBeenCalledWith(
         'Timeout reached, shutting down now',
       );
+    });
+
+    it('should report shutting_down by default (readiness) during shutdown', async () => {
+      await bootstrap({ gracefulShutdownTimeoutMs: 0 });
+      await healthCheckExecutor.beforeApplicationShutdown('SIGINT');
+      expect((await healthCheckExecutor.execute([])).status).toBe(
+        'shutting_down',
+      );
+    });
+
+    it('should report actual health status for liveness during shutdown', async () => {
+      await bootstrap({ gracefulShutdownTimeoutMs: 1000 });
+      let statusDuringWait: string | undefined;
+      vi.mocked(setTimeout).mockImplementationOnce(async () => {
+        statusDuringWait = (
+          await healthCheckExecutor.execute(
+            [() => healthIndicator(h)],
+            { type: HealthCheckType.LIVENESS },
+          )
+        ).status;
+      });
+
+      await healthCheckExecutor.beforeApplicationShutdown('SIGTERM');
+
+      expect(statusDuringWait).toBe('ok');
+    });
+
+    it('should report error for liveness during shutdown when indicators are down', async () => {
+      await bootstrap({ gracefulShutdownTimeoutMs: 1000 });
+      let statusDuringWait: string | undefined;
+      vi.mocked(setTimeout).mockImplementationOnce(async () => {
+        statusDuringWait = (
+          await healthCheckExecutor.execute(
+            [() => unhealthyHealthIndicator(h)],
+            { type: HealthCheckType.LIVENESS },
+          )
+        ).status;
+      });
+
+      await healthCheckExecutor.beforeApplicationShutdown('SIGTERM');
+
+      expect(statusDuringWait).toBe('error');
     });
 
     it('should not wait if the signal is not SIGTERM', async () => {

@@ -1,7 +1,20 @@
 import * as timers from 'node:timers/promises';
-import { ShutdownSignal } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  type INestApplication,
+  ShutdownSignal,
+} from '@nestjs/common';
 import { type NestApplicationContext } from '@nestjs/core';
+import { ExpressAdapter } from '@nestjs/platform-express';
+import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import {
+  HealthCheck,
+  HealthCheckService,
+  HealthCheckType,
+  TerminusModule,
+} from '../lib/index.js';
 import { bootstrapTestingModule } from './helper/index.js';
 
 vi.mock('node:timers/promises', async (importOriginal) => {
@@ -46,6 +59,72 @@ describe('Graceful shutdown', () => {
     expect(isClosed).toBe(false);
     await timers.setTimeout(16);
     expect(isClosed).toBe(false);
+    await timers.setTimeout(64);
+    expect(isClosed).toBe(true);
+  });
+
+  it('should report shutting_down for readiness but ok for liveness during drain', async () => {
+    @Controller()
+    class DualHealthController {
+      constructor(private readonly healthCheck: HealthCheckService) {}
+
+      @Get('health/ready')
+      @HealthCheck()
+      ready() {
+        return this.healthCheck.check([], {
+          type: HealthCheckType.READINESS,
+        });
+      }
+
+      @Get('health/live')
+      @HealthCheck()
+      live() {
+        return this.healthCheck.check([], {
+          type: HealthCheckType.LIVENESS,
+        });
+      }
+    }
+
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        TerminusModule.forRoot({ gracefulShutdownTimeoutMs: 64 }),
+      ],
+      controllers: [DualHealthController],
+    }).compile();
+
+    const app = moduleRef.createNestApplication(new ExpressAdapter());
+    await app.init();
+
+    // Before shutdown: both return 200
+    const readyBefore = await request(app.getHttpServer()).get('/health/ready');
+    expect(readyBefore.status).toBe(200);
+    expect(readyBefore.body.status).toBe('ok');
+
+    const liveBefore = await request(app.getHttpServer()).get('/health/live');
+    expect(liveBefore.status).toBe(200);
+    expect(liveBefore.body.status).toBe('ok');
+
+    let isClosed = false;
+    (app.close as NestApplicationContext['close'])(ShutdownSignal.SIGTERM).then(
+      () => {
+        isClosed = true;
+      },
+    );
+
+    await timers.setTimeout(16);
+    expect(isClosed).toBe(false);
+
+    // During drain: readiness returns 503, liveness returns 200
+    const readyDuring = await request(app.getHttpServer()).get(
+      '/health/ready',
+    );
+    expect(readyDuring.status).toBe(503);
+    expect(readyDuring.body.status).toBe('shutting_down');
+
+    const liveDuring = await request(app.getHttpServer()).get('/health/live');
+    expect(liveDuring.status).toBe(200);
+    expect(liveDuring.body.status).toBe('ok');
+
     await timers.setTimeout(64);
     expect(isClosed).toBe(true);
   });

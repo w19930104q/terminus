@@ -10,7 +10,10 @@ import { type HealthIndicatorFunction } from '../health-indicator/index.js';
 import { TERMINUS_LOGGER } from '../terminus.constants.js';
 import { ErrorLogger } from './error-logger/error-logger.interface.js';
 import { ERROR_LOGGER } from './error-logger/error-logger.provider.js';
-import { HealthCheckExecutor } from './health-check-executor.service.js';
+import {
+  HealthCheckExecutor,
+  type HealthCheckExecuteOptions,
+} from './health-check-executor.service.js';
 import { HealthCheckStatus } from './health-check-result.interface.js';
 
 /**
@@ -43,11 +46,16 @@ export class HealthCheckService {
    *
    * ```
    * @param healthIndicators The health indicators which should be checked
+   * @param options Options for the health check execution
    */
   async check<const TFns extends HealthIndicatorFunction[]>(
     healthIndicators: TFns,
+    options?: HealthCheckExecuteOptions,
   ) {
-    const result = await this.healthCheckExecutor.execute(healthIndicators);
+    const result = await this.healthCheckExecutor.execute(
+      healthIndicators,
+      options,
+    );
 
     switch (result.status) {
       case HealthCheckStatus.OK:

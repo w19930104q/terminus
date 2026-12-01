@@ -32,6 +32,32 @@ export declare namespace HealthCheckStatus {
 }
 
 /**
+ * The type of a health check: readiness or liveness.
+ * During a graceful shutdown, only readiness checks report `SHUTTING_DOWN`;
+ * liveness checks continue to report the actual health status.
+ *
+ * @publicApi
+ */
+export const HealthCheckType = {
+  READINESS: 'readiness',
+  LIVENESS: 'liveness',
+} as const;
+
+/**
+ * @publicApi
+ */
+export type HealthCheckType =
+  (typeof HealthCheckType)[keyof typeof HealthCheckType];
+
+/**
+ * @publicApi
+ */
+export declare namespace HealthCheckType {
+  type READINESS = typeof HealthCheckType.READINESS;
+  type LIVENESS = typeof HealthCheckType.LIVENESS;
+}
+
+/**
  * The result of a health check
  * @publicApi
  */
