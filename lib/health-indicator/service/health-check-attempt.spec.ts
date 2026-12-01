@@ -307,6 +307,55 @@ describe('HealthCheckAttempt', () => {
     });
   });
 
+
+  describe('forceRefresh', () => {
+    let h: HealthIndicatorService;
+
+    beforeEach(() => {
+      h = new HealthIndicatorService();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('should bypass a settled cache entry and run fresh', async () => {
+      const fn = vi.fn(async () => {});
+      await h.check('db').attempt(fn).cacheFor(1000);
+      const second = await h.check('db').attempt(fn).cacheFor(1000).forceRefresh();
+      expect(fn).toHaveBeenCalledTimes(2);
+      expect(second.db.cachedResponse).toBeUndefined();
+    });
+
+    it('should still join an in-flight run started by a regular check', async () => {
+      const fn = vi.fn(async () => {});
+      const [first, second] = await Promise.all([
+        h.check('db').attempt(fn).cacheFor(1000),
+        h.check('db').attempt(fn).cacheFor(1000).forceRefresh(),
+      ]);
+      expect(fn).toHaveBeenCalledTimes(1);
+      expect(second.db.cachedResponse).toBeUndefined();
+    });
+
+    it('should not bypass when there is no cacheFor', async () => {
+      const fn = vi.fn(async () => {});
+      const result = await h.check('db').attempt(fn).forceRefresh();
+      expect(fn).toHaveBeenCalledTimes(1);
+      expect(result.db.status).toBe('up');
+    });
+
+    it('should start a fresh run when the in-flight run has exceeded its TTL', async () => {
+      vi.useFakeTimers();
+      const hung = vi.fn(() => new Promise<void>(() => {}));
+      void h.check('db').attempt(hung).cacheFor(1000).then();
+      vi.setSystemTime(Date.now() + 1001);
+      const fn = vi.fn(async () => {});
+      const result = await h.check('db').attempt(fn).cacheFor(1000).forceRefresh();
+      expect(hung).toHaveBeenCalledTimes(1);
+      expect(fn).toHaveBeenCalledTimes(1);
+      expect(result.db.status).toBe('up');
+    });
+  });
   describe('degradedAfter', () => {
     it('should accept a duration string', async () => {
       const slow = await session.attempt(() => sleep(30)).degradedAfter('10ms');

@@ -81,6 +81,7 @@ export class HealthCheckAttempt<
   private degradedAfterMs?: number;
   private degradeFailure = false;
   private readonly data: AttemptData;
+  private shouldForceRefresh = false;
 
   /** @internal */
   constructor(
@@ -146,7 +147,7 @@ export class HealthCheckAttempt<
     const { value, cached } = await this.cache.getOrRun(
       this.key,
       this.cacheTtlMs,
-      () => this.run(),
+      () => this.run(), this.shouldForceRefresh,
     );
     return this.toResult(value, cached);
   }
@@ -378,6 +379,26 @@ export class HealthCheckAttempt<
   degradedOnFailure(): this {
     this.degradeFailure = true;
 
+    return this;
+  }
+
+  /**
+   * Bypass a settled cache entry and always run a fresh health check.
+   * Still joins an in-flight run so concurrent callers share a single
+   * downstream call.
+   *
+   * Use it for manual refresh endpoints where the admin expects to see
+   * the current state, not a cached snapshot.
+   *
+   * @returns this (for chaining)
+   *
+   * @example
+   * ```typescript
+   * this.db.pingCheck("database").cacheFor("30s").forceRefresh()
+   * ```
+   */
+  forceRefresh(): this {
+    this.shouldForceRefresh = true;
     return this;
   }
 
