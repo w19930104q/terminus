@@ -95,4 +95,73 @@ describe('HealthIndicatorService', () => {
 
     expect(nestWarn).not.toHaveBeenCalled();
   });
+
+  describe('cache namespace isolation', () => {
+    const dbFnA = vi.fn(async () => ({ instance: 'A' }));
+    const dbFnB = vi.fn(async () => ({ instance: 'B' }));
+
+    it('should not share cached results between separate DI containers', async () => {
+      const moduleA = await Test.createTestingModule({
+        imports: [TerminusModule.forRoot()],
+      }).compile();
+      const moduleB = await Test.createTestingModule({
+        imports: [TerminusModule.forRoot()],
+      }).compile();
+
+      const serviceA = moduleA.get(HealthIndicatorService);
+      const serviceB = moduleB.get(HealthIndicatorService);
+
+      const resultA = await serviceA
+        .check('db')
+        .attempt(dbFnA)
+        .cacheFor(1000);
+      const resultB = await serviceB
+        .check('db')
+        .attempt(dbFnB)
+        .cacheFor(1000);
+
+      expect(dbFnA).toHaveBeenCalledTimes(1);
+      expect(dbFnB).toHaveBeenCalledTimes(1);
+      expect(resultA.db).toMatchObject({ status: 'up', instance: 'A' });
+      expect(resultB.db).toMatchObject({ status: 'up', instance: 'B' });
+    });
+
+    it('should not share cached results between instances with different configured namespaces', async () => {
+      const module = await Test.createTestingModule({
+        imports: [TerminusModule.forRoot({ cacheNamespace: 'shared' })],
+      }).compile();
+      const sharedService = module.get(HealthIndicatorService);
+
+      for (const ns of ['instance-a', 'instance-b']) {
+        const nsModule = await Test.createTestingModule({
+          imports: [TerminusModule.forRoot({ cacheNamespace: ns })],
+        }).compile();
+        const nsService = nsModule.get(HealthIndicatorService);
+
+        await nsService.check('db').attempt(dbFnA).cacheFor(5000);
+      }
+
+      const sharedResult = await sharedService
+        .check('db')
+        .attempt(dbFnB)
+        .cacheFor(5000);
+      expect(sharedResult.db.cachedResponse).toBeUndefined();
+      expect(dbFnA).toHaveBeenCalledTimes(2);
+      expect(dbFnB).toHaveBeenCalledTimes(1);
+    });
+
+    it('should share cached results within the same namespace for consecutive requests', async () => {
+      const module = await Test.createTestingModule({
+        imports: [TerminusModule.forRoot({ cacheNamespace: 'stable' })],
+      }).compile();
+      const service = module.get(HealthIndicatorService);
+
+      const fn = vi.fn(async () => ({}));
+      await service.check('db').attempt(fn).cacheFor(5000);
+      const cached = await service.check('db').attempt(fn).cacheFor(5000);
+
+      expect(fn).toHaveBeenCalledTimes(1);
+      expect(cached.db.cachedResponse).toBe(true);
+    });
+  });
 });

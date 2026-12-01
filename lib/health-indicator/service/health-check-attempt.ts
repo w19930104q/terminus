@@ -88,6 +88,7 @@ export class HealthCheckAttempt<
     private readonly fn: (options: { signal: AbortSignal }) => unknown,
     private readonly cache: AttemptCache,
     logger?: LoggerService,
+    private readonly cacheNamespace?: string,
   ) {
     this.data = new AttemptData(key, logger);
   }
@@ -143,8 +144,12 @@ export class HealthCheckAttempt<
       return this.toResult(await this.run());
     }
 
+    const cacheKey = this.cacheNamespace
+      ? `${this.cacheNamespace}:${this.key}`
+      : this.key;
+
     const { value, cached } = await this.cache.getOrRun(
-      this.key,
+      cacheKey,
       this.cacheTtlMs,
       () => this.run(),
     );

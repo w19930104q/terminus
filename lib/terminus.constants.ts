@@ -10,3 +10,8 @@ export const CHECK_DISK_SPACE_LIB = 'TERMINUS:CHECK_DISK_SPACE_LIB';
  */
 export const TERMINUS_MODULE_OPTIONS = 'TERMINUS:MODULE_OPTIONS';
 export const TERMINUS_LOGGER = 'TERMINUS:LOGGER';
+/**
+ * The inject token for the Terminus cache namespace
+ * @internal
+ */
+export const TERMINUS_CACHE_NAMESPACE = 'TERMINUS:CACHE_NAMESPACE';

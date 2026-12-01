@@ -24,6 +24,13 @@ export interface TerminusModuleOptions {
    * @default 0
    */
   gracefulShutdownTimeoutMs?: number;
+  /**
+   * A namespace that isolates the health check attempt cache.
+   * Instances with different namespaces do not share cached results.
+   * When omitted, a unique namespace is generated per `HealthIndicatorService`
+   * instance, so separate DI containers are isolated automatically.
+   */
+  cacheNamespace?: string;
 }
 
 /**

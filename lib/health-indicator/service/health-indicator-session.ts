@@ -27,6 +27,7 @@ export class HealthIndicatorSession<TKey extends Readonly<string> = string> {
     private readonly key: TKey,
     private readonly cache = new AttemptCache(),
     private readonly logger?: LoggerService,
+    private readonly cacheNamespace?: string,
   ) {}
 
   private assertNotReserved(data: AdditionalData, keys: readonly string[]) {
@@ -157,6 +158,12 @@ export class HealthIndicatorSession<TKey extends Readonly<string> = string> {
   attempt<TResult>(
     fn: (options: { signal: AbortSignal }) => TResult,
   ): HealthCheckAttempt<TKey, Awaited<TResult>> {
-    return new HealthCheckAttempt(this.key, fn, this.cache, this.logger);
+    return new HealthCheckAttempt(
+      this.key,
+      fn,
+      this.cache,
+      this.logger,
+      this.cacheNamespace,
+    );
   }
 }
