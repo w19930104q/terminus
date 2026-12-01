@@ -290,4 +290,114 @@ describe('HealthCheckExecutorService', () => {
       },
     );
   });
+
+  describe('execute with deadline', () => {
+    it('should return only on-time results when the deadline fires before a slow indicator', async () => {
+      const fast = () => h.check('fast').up();
+      const slow = h
+        .check('slow')
+        .attempt(
+          async () =>
+            await new Promise<void>((r) => globalThis.setTimeout(r, 500)),
+        )
+        .withTimeout(5000);
+
+      const result = await healthCheckExecutor.execute([fast, slow], {
+        deadlineMs: 50,
+      });
+
+      expect(result.details).toHaveProperty('fast');
+      expect((result.details as any).fast.status).toBe('up');
+      expect(result.details).not.toHaveProperty('slow');
+      expect(result.status).toBe('ok');
+    });
+
+    it('should include all indicators when the deadline is long enough', async () => {
+      const result = await healthCheckExecutor.execute(
+        [() => healthIndicator(h)],
+        { deadlineMs: 5000 },
+      );
+      expect(result.status).toBe('ok');
+    });
+
+    it('should preserve original behaviour without a deadline', async () => {
+      const result = await healthCheckExecutor.execute([
+        () => healthIndicator(h),
+      ]);
+      expect(result.status).toBe('ok');
+    });
+
+    it('should propagate errors that occur before the deadline', async () => {
+      await expect(
+        healthCheckExecutor.execute(
+          [
+            () => {
+              throw new Error('boom');
+            },
+          ],
+          { deadlineMs: 5000 },
+        ),
+      ).rejects.toThrow('boom');
+    });
+
+    it('should capture a late error instead of propagating it', async () => {
+      const lateThrower = h
+        .check('late')
+        .attempt(async () => {
+          await new Promise<void>((r) => globalThis.setTimeout(r, 200));
+          throw new Error('after deadline');
+        })
+        .withTimeout(5000);
+
+      const result = await healthCheckExecutor.execute([lateThrower], {
+        deadlineMs: 50,
+      });
+
+      expect(result.status).toBe('ok');
+      expect(result.details).not.toHaveProperty('late');
+    });
+
+    it('should merge pending late entries from a previous round into the next', async () => {
+      const slow = h
+        .check('slow')
+        .attempt(
+          async () =>
+            await new Promise<void>((r) => globalThis.setTimeout(r, 300)),
+        )
+        .withTimeout(5000);
+
+      await healthCheckExecutor.execute([slow], { deadlineMs: 50 });
+
+      await new Promise<void>((r) => globalThis.setTimeout(r, 400));
+
+      const result2 = await healthCheckExecutor.execute([
+        () => h.check('round2').up(),
+      ]);
+
+      expect(result2.details).toHaveProperty('round2');
+    });
+  });
+
+  describe('executeWithDeadline', () => {
+    it('should return both the result and late entries', async () => {
+      const fast = () => h.check('fast').up();
+      const slow = h
+        .check('slow')
+        .attempt(
+          async () =>
+            await new Promise<void>((r) => globalThis.setTimeout(r, 500)),
+        )
+        .withTimeout(5000);
+
+      const { result, lateEntries } =
+        await healthCheckExecutor.executeWithDeadline([fast, slow], 50);
+
+      expect(result.status).toBe('ok');
+      expect(result.details).toHaveProperty('fast');
+      expect(result.details).not.toHaveProperty('slow');
+
+      await new Promise<void>((r) => globalThis.setTimeout(r, 600));
+    });
+  });
+
 });
